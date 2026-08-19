@@ -19,8 +19,6 @@
 
 package com.github.eka2l1;
 
-import static com.github.eka2l1.emu.Constants.PREF_STORAGE_WARNING_SHOWN;
-
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.ActivityManager;
@@ -28,8 +26,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ConfigurationInfo;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.media.AudioManager;
 import android.os.Bundle;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.Settings;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -41,9 +43,6 @@ import androidx.fragment.app.FragmentManager;
 import com.github.eka2l1.applist.AppsListFragment;
 import com.github.eka2l1.base.BaseActivity;
 import com.github.eka2l1.emu.Emulator;
-import com.github.eka2l1.settings.AppDataStore;
-import com.github.eka2l1.util.FileUtils;
-
 import java.util.Map;
 
 public class MainActivity extends BaseActivity {
@@ -53,6 +52,16 @@ public class MainActivity extends BaseActivity {
     private final ActivityResultLauncher<String[]> permissionsLauncher = registerForActivityResult(
             new ActivityResultContracts.RequestMultiplePermissions(),
             this::onPermissionResult);
+    private final ActivityResultLauncher<Intent> allFilesAccessLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (hasStorageAccess()) {
+                    initialize();
+                } else {
+                    Toast.makeText(this, R.string.error, Toast.LENGTH_SHORT).show();
+                    finish();
+                }
+            });
+    private boolean initialized;
 
     @SuppressLint("NewApi")
     @Override
@@ -62,16 +71,44 @@ public class MainActivity extends BaseActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        if (!FileUtils.isExternalStorageLegacy() || ContextCompat.checkSelfPermission(
-                this, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-                PackageManager.PERMISSION_GRANTED) {
+        if (hasStorageAccess()) {
             initialize();
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            requestAllFilesAccess();
         } else {
             permissionsLauncher.launch(STORAGE_PERMISSIONS);
         }
     }
 
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (initialized && ThirdPartyLaunchCoordinator.isLaunchIntent(intent)) {
+            ThirdPartyLaunchCoordinator.launch(this, intent);
+        } else if (initialized && ThirdPartyLaunchCoordinator.isDeleteIntent(intent)) {
+            ThirdPartyLaunchCoordinator.deleteGame(this, intent);
+        }
+    }
+
+    private boolean hasStorageAccess() {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+                ? ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED
+                : Environment.isExternalStorageManager();
+    }
+
+    private void requestAllFilesAccess() {
+        Intent settingsIntent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:" + getPackageName()));
+        allFilesAccessLauncher.launch(settingsIntent);
+    }
+
     private void initialize() {
+        if (initialized) {
+            return;
+        }
+        initialized = true;
         ActivityManager activityManager = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
         ConfigurationInfo configurationInfo = activityManager.getDeviceConfigurationInfo();
         if (configurationInfo.reqGlEsVersion < 0x30000) {
@@ -79,12 +116,13 @@ public class MainActivity extends BaseActivity {
             return;
         }
 
-        AppDataStore dataStore = AppDataStore.getAndroidStore();
-        boolean warningShown = dataStore.getBoolean(PREF_STORAGE_WARNING_SHOWN, false);
-        if (!FileUtils.isExternalStorageLegacy() && !warningShown) {
-            showScopedStorageDialog();
-            dataStore.putBoolean(PREF_STORAGE_WARNING_SHOWN, true);
-            dataStore.save();
+        Emulator.initializeFolders();
+        if (ThirdPartyLaunchCoordinator.isLaunchIntent(getIntent())) {
+            ThirdPartyLaunchCoordinator.launch(this, getIntent());
+            return;
+        }
+        if (ThirdPartyLaunchCoordinator.isDeleteIntent(getIntent())) {
+            ThirdPartyLaunchCoordinator.deleteGame(this, getIntent());
             return;
         }
 
@@ -92,7 +130,6 @@ public class MainActivity extends BaseActivity {
     }
 
     private void showAppList() {
-        Emulator.initializeFolders();
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         AppsListFragment appsListFragment = new AppsListFragment();
         FragmentManager fragmentManager = getSupportFragmentManager();
@@ -106,16 +143,6 @@ public class MainActivity extends BaseActivity {
                 .setCancelable(false)
                 .setMessage(R.string.opengl_required)
                 .setPositiveButton(android.R.string.ok, (d, w) -> finish())
-                .show();
-    }
-
-    private void showScopedStorageDialog() {
-        String message = getString(R.string.scoped_storage_warning) + Emulator.getEmulatorDir();
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.warning)
-                .setCancelable(false)
-                .setMessage(message)
-                .setPositiveButton(android.R.string.ok, (d, w) -> showAppList())
                 .show();
     }
 

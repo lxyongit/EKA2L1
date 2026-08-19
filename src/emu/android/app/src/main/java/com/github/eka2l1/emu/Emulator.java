@@ -133,16 +133,11 @@ public class Emulator {
     public static void initializePath(Context context) {
         Emulator.context = context;
 
-        if (FileUtils.isExternalStorageLegacy()) {
-            String defaultEmulatorDir = Environment.getExternalStorageDirectory() + "/EKA2L1/";
-
-            // Order is important :)
-            persistentDataDir = defaultEmulatorDir;
-            emulatorDir = AppDataStore.getAndroidStore().getString(PREF_EMULATOR_DIR, defaultEmulatorDir);
-        } else {
-            emulatorDir = context.getExternalFilesDir(null).getPath() + "/";
-            persistentDataDir = emulatorDir;
-        }
+        // This location is intentionally shared external storage so firmware and games
+        // survive app reinstalls and can be supplied by another app.
+        String defaultEmulatorDir = "/storage/emulated/0/rwEmulator/system/nokia/";
+        persistentDataDir = defaultEmulatorDir;
+        emulatorDir = defaultEmulatorDir;
 
         compatDir = emulatorDir + "compat/";
         configsDir = emulatorDir + "android/configs/";
@@ -279,9 +274,9 @@ public class Emulator {
         return items;
     }
 
-    public static Completable subscribeInstallDevice(String rpkgPath, String romPath, boolean installRPKG) {
+    public static Completable subscribeInstallDevice(String rpkgPath, String romPath, boolean deviceDump) {
         return Completable.create(emitter -> {
-            int installResult = installDevice(rpkgPath, romPath, installRPKG);
+            int installResult = installDevice(rpkgPath, romPath, deviceDump);
 
             if (installResult == 0) {
                 emitter.onComplete();
@@ -321,6 +316,24 @@ public class Emulator {
         initializeFolders();
 
         checkInit();
+    }
+
+    /**
+     * Starts the native launcher for an external installation request.
+     *
+     * A first run with no device installed creates the native launcher but reports
+     * an unsuccessful boot.  The launcher is still required by installDevice(), so
+     * callers must be able to continue with the device installation in this case.
+     */
+    public static boolean initializeForExternalInstall(Context context) {
+        initializePath(context);
+        initializeFolders();
+        try {
+            checkInit();
+            return true;
+        } catch (IllegalStateException ignored) {
+            return false;
+        }
     }
 
     public static void setContext(Context context) {
@@ -677,6 +690,21 @@ public class Emulator {
     }
 
     public static void exitInstance() {
+        Context activeContext = context;
+        if (activeContext instanceof Activity) {
+            Activity activity = (Activity) activeContext;
+            activity.runOnUiThread(() -> {
+                // The emulator screen can have MainActivity beneath it in the
+                // same task.  Finish the whole task first so exiting a game
+                // never reveals that previous EKA2L1 page.
+                activity.finishAffinity();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    activity.finishAndRemoveTask();
+                }
+                Process.killProcess(Process.myPid());
+            });
+            return;
+        }
         Process.killProcess(Process.myPid());
     }
 
@@ -711,7 +739,7 @@ public class Emulator {
 
     private static native boolean startNative();
 
-    private static native String[] getApps();
+    public static native String[] getApps();
 
     public static native void launchApp(int uid);
 
@@ -739,13 +767,22 @@ public class Emulator {
 
     public static native int getCurrentDevice();
 
-    public static native int installDevice(String rpkgPath, String romPath, boolean installRPKG);
+    public static native boolean isCurrentDeviceTouchScreen();
+
+    public static native int installDevice(String rpkgPath, String romPath, boolean deviceDump);
+
+    public static native int installRomDevice(String romPath);
 
     public static native boolean doesRomNeedRPKG(String romPath);
 
     public static native String[] getPackages();
 
+    public static native String[] getPackageAppUids();
+
     public static native void uninstallPackage(int uid, int extIndex);
+
+    /** Returns the package UID declared by a SIS/SISX file, or -1 when unreadable. */
+    public static native long getSisPackageUid(String path);
 
     public static native void mountSdCard(String path);
 

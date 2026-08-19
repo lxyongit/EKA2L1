@@ -255,4 +255,27 @@
     <string name="install_ng_game_more_than_one_game">There is more than one game in the given card game folder!</string>
     <string name="install_ng_game_no_game_info_file">The game information file does not exist in the card game folder!</string>
     <string name="install_ng_game_corrupted_game_info">The game information file has been corrupted. Please check your data\'s validity!</string>
+
+    <string name="external_launch_request_invalid">Launch request is incomplete. A system and game must be provided.</string>
+    <string name="external_launch_preparing">Preparing %1$s…</string>
+    <string name="external_launch_entry_missing">The game was installed, but no app entry was found to launch it.</string>
+    <string name="external_launch_game_source_invalid">The game is not installed. Provide a SIS/SISX file, a link to one, or any game file under system/apps for a folder-format game.</string>
+    <string name="external_launch_game_install_failed">Couldn\'t install the game (error %1$d).</string>
+    <string name="external_launch_failed">Couldn\'t start the game.</string>
+    <string name="external_launch_firmware_downloading">Downloading %1$s firmware…</string>
+    <string name="external_launch_firmware_extracting">Unpacking %1$s system files…</string>
+    <string name="external_launch_firmware_files_missing">The downloaded system files are incomplete. Please download them again.</string>
+    <string name="external_launch_firmware_installing">Setting up %1$s…</string>
+    <string name="external_launch_firmware_install_failed">Couldn\'t set up the system (error %1$d).</string>
+    <string name="external_launch_device_missing">The system was set up, but the virtual device could not be loaded.</string>
+    <string name="external_launch_game_url_invalid">The game link must point to a .sis or .sisx file.</string>
+    <string name="external_launch_game_downloading">Downloading game…</string>
+    <string name="external_launch_game_uri_unreadable">Can\'t access the selected game file.</string>
+    <string name="external_launch_download_directory_failed">Can\'t create the download folder.</string>
+    <string name="external_launch_download_failed">Download failed (HTTP %1$d).</string>
+    <string name="external_launch_firmware_directory_failed">Can\'t create the folder for system files.</string>
+    <string name="external_launch_firmware_archive_invalid">The system-file archive is invalid.</string>
+    <string name="external_launch_firmware_extract_directory_failed">Couldn\'t unpack a system-file folder.</string>
+    <string name="external_launch_firmware_extract_file_failed">Couldn\'t unpack a system file.</string>
+    <string name="external_launch_device_unavailable">The selected virtual device is unavailable.</string>
 </resources>

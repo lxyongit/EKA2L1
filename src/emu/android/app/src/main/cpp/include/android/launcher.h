@@ -88,9 +88,12 @@ namespace eka2l1::android {
         void set_device_name(std::uint32_t id, const char *name);
         void rescan_devices();
         std::uint32_t get_current_device();
-        device_installation_error install_device(std::string &rpkg_path, std::string &rom_path, bool install_rpkg);
+        bool is_current_device_touch_screen() const;
+        device_installation_error install_device(std::string &rpkg_path, std::string &rom_path, bool device_dump);
+        device_installation_error install_rom_device(std::string &rom_path);
         bool does_rom_need_rpkg(const std::string &rom_path);
         std::vector<std::string> get_packages();
+        std::vector<std::string> get_package_app_uids();
         void uninstall_package(std::uint32_t uid, std::int32_t ext_index);
         void mount_sd_card(std::string &path);
         void load_config();

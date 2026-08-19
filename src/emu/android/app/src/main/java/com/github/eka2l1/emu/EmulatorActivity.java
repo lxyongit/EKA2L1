@@ -91,6 +91,16 @@ public class EmulatorActivity extends AppCompatActivity {
     private static final int ORIENTATION_AUTO = 1;
     private static final int ORIENTATION_PORTRAIT = 2;
     private static final int ORIENTATION_LANDSCAPE = 3;
+    // Fixed game-page palette. It intentionally does not inherit the legacy
+    // per-profile colour or opacity fields: the keypad and its surround form
+    // one visual surface.
+    private static final int GAME_SURFACE_COLOR = 0x0B1218;
+    private static final int KEYPAD_ALPHA = 0xE8;
+    private static final int KEYPAD_BACKGROUND = 0x1D2B35;
+    private static final int KEYPAD_FOREGROUND = 0xF4FAFD;
+    private static final int KEYPAD_BACKGROUND_SELECTED = 0x2B9DCE;
+    private static final int KEYPAD_FOREGROUND_SELECTED = 0x07141B;
+    private static final int KEYPAD_OUTLINE = 0x6F9BB0;
     private static final Gson gson = new GsonBuilder().setPrettyPrinting().create();
 
     private final ActivityResultLauncher<String[]> permissionsLauncher = registerForActivityResult(
@@ -227,7 +237,9 @@ public class EmulatorActivity extends AppCompatActivity {
 
         androidToSymbian = (params.keyMappings != null) ? params.keyMappings : KeyMapper.getDefaultKeyMap();
 
-        if (params.showKeyboard) {
+        // S60v5 and Symbian^3+ games use direct touchscreen input, so their
+        // virtual phone buttons must not cover the game screen.
+        if (params.showKeyboard && !Emulator.isCurrentDeviceTouchScreen()) {
             setVirtualKeyboard(uidStr);
         }
         if (params.showKeyboard && keyboard instanceof FixedKeyboard) {
@@ -243,13 +255,9 @@ public class EmulatorActivity extends AppCompatActivity {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER;
         }
 
-        final boolean hasBackground = ProfilesManager.getBackgroundFile(configDir).exists();
-
-        Emulator.setScreenParams(params.screenBackgroundColor, params.screenScaleRatio,
+        Emulator.setScreenParams(GAME_SURFACE_COLOR, params.screenScaleRatio,
                 params.screenScaleType, params.screenGravity,
-                hasBackground ? ProfilesManager.getBackgroundPath(configDir.getAbsolutePath()) : "",
-                Math.max(0.0f, Math.min(params.screenBackgroundImageOpacity / 100.0f, 1.0f)),
-                params.screenBackgroundImageKeepAspectRatio);
+                "", 0.0f, false);
     }
 
     @Override
@@ -459,12 +467,12 @@ public class EmulatorActivity extends AppCompatActivity {
             }
         }
 
-        int vkAlpha = params.vkAlpha << 24;
-        keyboard.setColor(VirtualKeyboard.BACKGROUND, vkAlpha | params.vkBgColor);
-        keyboard.setColor(VirtualKeyboard.FOREGROUND, vkAlpha | params.vkFgColor);
-        keyboard.setColor(VirtualKeyboard.BACKGROUND_SELECTED, vkAlpha | params.vkBgColorSelected);
-        keyboard.setColor(VirtualKeyboard.FOREGROUND_SELECTED, vkAlpha | params.vkFgColorSelected);
-        keyboard.setColor(VirtualKeyboard.OUTLINE, vkAlpha | params.vkOutlineColor);
+        int keypadAlpha = KEYPAD_ALPHA << 24;
+        keyboard.setColor(VirtualKeyboard.BACKGROUND, keypadAlpha | KEYPAD_BACKGROUND);
+        keyboard.setColor(VirtualKeyboard.FOREGROUND, keypadAlpha | KEYPAD_FOREGROUND);
+        keyboard.setColor(VirtualKeyboard.BACKGROUND_SELECTED, keypadAlpha | KEYPAD_BACKGROUND_SELECTED);
+        keyboard.setColor(VirtualKeyboard.FOREGROUND_SELECTED, keypadAlpha | KEYPAD_FOREGROUND_SELECTED);
+        keyboard.setColor(VirtualKeyboard.OUTLINE, keypadAlpha | KEYPAD_OUTLINE);
         overlayView.setOverlay(keyboard);
         keyboard.setView(overlayView);
 

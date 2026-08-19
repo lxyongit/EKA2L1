@@ -20,12 +20,14 @@ package com.github.eka2l1.emu.overlay;
 import android.content.Context;
 import android.content.res.Resources;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PointF;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.util.Log;
-import android.util.TypedValue;
 import android.view.View;
 
 import androidx.annotation.NonNull;
@@ -110,6 +112,13 @@ public class VirtualKeyboard implements Overlay, Runnable {
         }
 
         public void paint(Canvas g) {
+            // Separate touching snap regions visually without shrinking their
+            // hit targets. The resulting narrow game-surface gutters stop the
+            // keypad reading as one large grey grid.
+            float gutter = Math.max(1.5F, Math.min(rect.width(), rect.height()) / 42F);
+            RectF capRect = new RectF(rect);
+            capRect.inset(gutter, gutter);
+            float capCorners = Math.max(8F, corners - gutter);
             int bgColor;
             int fgColor;
             if (selected) {
@@ -125,24 +134,39 @@ public class VirtualKeyboard implements Overlay, Runnable {
                 fgColor |= 0xFF000000;
                 olColor |= 0xFF000000;
             }
-            fillPaint.setColor(bgColor);
+            // Give the graphite Sony Ericsson-inspired caps a subtle
+            // top-to-bottom bevel. The cyan selected state remains clear over
+            // both light and dark games.
+            fillPaint.setShader(new LinearGradient(
+                    capRect.left, capRect.top, capRect.left, capRect.bottom,
+                    lighten(bgColor, selected ? 0.16F : 0.28F),
+                    darken(bgColor, selected ? 0.10F : 0.12F),
+                    Shader.TileMode.CLAMP));
             textPaint.setColor(fgColor);
             drawPaint.setColor(olColor);
+            drawPaint.setStrokeWidth(Math.max(1F, Math.min(capRect.width(), capRect.height()) / 48F));
 
             switch (shape) {
                 case ROUND_RECT_SHAPE:
-                    g.drawRoundRect(rect, corners, corners, fillPaint);
-                    g.drawRoundRect(rect, corners, corners, drawPaint);
+                    g.drawRoundRect(capRect, capCorners, capCorners, fillPaint);
+                    g.drawRoundRect(capRect, capCorners, capCorners, drawPaint);
                     break;
                 case RECT_SHAPE:
-                    g.drawRect(rect, fillPaint);
-                    g.drawRect(rect, drawPaint);
+                    g.drawRect(capRect, fillPaint);
+                    g.drawRect(capRect, drawPaint);
                     break;
                 case OVAL_SHAPE:
-                    g.drawArc(rect, 0, 360, false, fillPaint);
-                    g.drawArc(rect, 0, 360, false, drawPaint);
+                    g.drawArc(capRect, 0, 360, false, fillPaint);
+                    g.drawArc(capRect, 0, 360, false, drawPaint);
                     break;
             }
+            fillPaint.setShader(null);
+
+            // The old fixed text size became either too small in landscape or
+            // crowded in portrait. Scale labels with their own cap so both
+            // orientations retain the same phone-key proportions.
+            textPaint.setTextSize(Math.max(12F, Math.min(rect.width(), rect.height()) * 0.42F));
+            float textCenterOffset = (textPaint.descent() + textPaint.ascent()) / 2F;
             g.drawText(label, rect.centerX(), rect.centerY() - textCenterOffset, textPaint);
         }
 
@@ -222,11 +246,11 @@ public class VirtualKeyboard implements Overlay, Runnable {
     public static final int OUTLINE = 4;
 
     private int[] colors = {
-            0xD0D0D0,
-            0x000080,
-            0x000080,
-            0xFFFFFF,
-            0xFFFFFF
+            0x1D2B35,
+            0xF4FAFD,
+            0x2B9DCE,
+            0x07141B,
+            0x6F9BB0
     };
 
     private static final int SCALE_JOYSTICK = 0;
@@ -314,10 +338,9 @@ public class VirtualKeyboard implements Overlay, Runnable {
 
     protected LayoutListener listener;
 
-    private Paint drawPaint = new Paint();
-    private Paint fillPaint = new Paint();
-    private Paint textPaint = new Paint();
-    private float textCenterOffset;
+    private Paint drawPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     public VirtualKeyboard(Context context) {
         this(context, 1);
@@ -365,12 +388,7 @@ public class VirtualKeyboard implements Overlay, Runnable {
         Resources res = context.getResources();
         Typeface typeface = Typeface.createFromAsset(res.getAssets(), "Roboto-Regular.ttf");
         textPaint.setTypeface(typeface);
-        float size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 22, res.getDisplayMetrics());
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTextSize(size);
-        float ascent = textPaint.ascent();
-        float descent = textPaint.descent();
-        textCenterOffset = (descent + ascent) / 2;
 
         resetLayout(variant);
         layoutEditMode = LAYOUT_EOF;
@@ -726,7 +744,7 @@ public class VirtualKeyboard implements Overlay, Runnable {
             } else {
                 key.opaque = true;
             }
-            key.corners = (int) (Math.min(key.getRect().width(), key.getRect().height()) * 0.25F);
+            key.corners = (int) (Math.min(key.getRect().width(), key.getRect().height()) * 0.18F);
         }
         for (VirtualKey key : keypad) {
             key.opaque &= !obscuresVirtualScreen || forceOpacity;
@@ -790,7 +808,14 @@ public class VirtualKeyboard implements Overlay, Runnable {
             }
         }
         if (nonWide || landscape) {
-            keySize = maxSize / 12F;
+            // Wide games previously let the long edge determine every cap,
+            // which made the keyboard dominate ultra-wide landscape screens.
+            // Keep the regular phone-key scale, while capping it from the
+            // short edge so the left/right clusters remain comfortably clear
+            // of the game view.
+            keySize = landscape
+                    ? Math.min(maxSize / 12F, minSize / 5.25F)
+                    : maxSize / 12F;
         } else {
             keySize = minSize / 6.5F;
         }
@@ -1094,6 +1119,30 @@ public class VirtualKeyboard implements Overlay, Runnable {
 
     public void setView(View view) {
         overlayView = view;
+    }
+
+    private static int lighten(int color, float amount) {
+        return adjustColor(color, amount, true);
+    }
+
+    private static int darken(int color, float amount) {
+        return adjustColor(color, amount, false);
+    }
+
+    private static int adjustColor(int color, float amount, boolean lighter) {
+        float red = Color.red(color);
+        float green = Color.green(color);
+        float blue = Color.blue(color);
+        if (lighter) {
+            red += (255F - red) * amount;
+            green += (255F - green) * amount;
+            blue += (255F - blue) * amount;
+        } else {
+            red *= 1F - amount;
+            green *= 1F - amount;
+            blue *= 1F - amount;
+        }
+        return Color.argb(Color.alpha(color), Math.round(red), Math.round(green), Math.round(blue));
     }
 
 }

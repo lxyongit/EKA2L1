@@ -123,7 +123,13 @@ public class FixedKeyboard extends VirtualKeyboard {
 	public void resize(RectF screen, RectF virtualScreen) {
 		this.screen = screen;
 		this.virtualScreen = virtualScreen;
-		float keyWidth = screen.width() / KEY_WIDTH_RATIO;
+		boolean landscape = screen.width() > screen.height();
+		// Portrait retains the full-width phone keypad. In landscape, size the
+		// fixed pad from the short edge so its 3-column grid does not consume
+		// the entire game width on modern wide displays.
+		float keyWidth = landscape
+				? Math.min(screen.width() / KEY_WIDTH_RATIO, screen.height() / 3.6F)
+				: screen.width() / KEY_WIDTH_RATIO;
 		float keyHeight = keyWidth / KEY_HEIGHT_RATIO;
 		for (int i = 0; i < keypad.length; i++) {
 			keypad[i].resize(keyWidth, keyHeight);

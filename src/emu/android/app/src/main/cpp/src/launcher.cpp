@@ -419,11 +419,32 @@ namespace eka2l1::android {
         return conf->device;
     }
 
+    bool launcher::is_current_device_touch_screen() const {
+        // S60v5 (Symbian 9.4) and Symbian^3+ are touch-first platforms.
+        return sys->get_symbian_version_use() >= epocver::epoc94;
+    }
+
     bool launcher::does_rom_need_rpkg(const std::string &rom_path) {
         return loader::should_install_requires_additional_rpkg(rom_path);
     }
 
-    device_installation_error launcher::install_device(std::string &rpkg_path, std::string &rom_path, bool install_rpkg) {
+    device_installation_error launcher::install_rom_device(std::string &rom_path) {
+        device_manager *dvc_mngr = sys->get_device_manager();
+        const std::string root_z_path = add_path(conf->storage, "drives/z/");
+        const std::string rom_resident_path = add_path(conf->storage, "roms/");
+
+        eka2l1::common::create_directories(rom_resident_path);
+        LOG_INFO(eka2l1::FRONTEND_UI, "Installing device directly from ROM dump: {}", rom_path);
+
+        const device_installation_error result = eka2l1::loader::install_rom(
+            dvc_mngr, rom_path, rom_resident_path, root_z_path, nullptr, nullptr);
+        if (result == device_installation_none) {
+            dvc_mngr->save_devices();
+        }
+        return result;
+    }
+
+    device_installation_error launcher::install_device(std::string &rpkg_path, std::string &rom_path, bool device_dump) {
         std::string firmware_code;
         device_manager *dvc_mngr = sys->get_device_manager();
         device_installation_error result;
@@ -437,12 +458,12 @@ namespace eka2l1::android {
 
         bool need_add_rpkg = false;
 
-        if (install_rpkg) {
+        if (device_dump) {
             if (eka2l1::loader::should_install_requires_additional_rpkg(rom_path)) {
                 result = eka2l1::loader::install_rpkg(dvc_mngr, rpkg_path, root_z_path, firmware_code, nullptr, nullptr);
                 need_add_rpkg = true;
             } else {
-                result = eka2l1::loader::install_rom(dvc_mngr, rom_path, rom_resident_path, root_z_path, nullptr, nullptr);
+                return install_rom_device(rom_path);
             }
         } else {
             result = eka2l1::install_firmware(
@@ -480,6 +501,36 @@ namespace eka2l1::android {
             info.push_back(index);
             info.push_back(name);
         }
+        return info;
+    }
+
+    std::vector<std::string> launcher::get_package_app_uids() {
+        manager::packages *manager = sys->get_packages();
+        std::vector<std::string> info;
+
+        for (const auto &[pkg_uid, pkg] : *manager) {
+            if (!pkg.is_removable) {
+                continue;
+            }
+
+            for (const package::file_description &file : pkg.file_descriptions) {
+                if (file.sid == 0) {
+                    continue;
+                }
+
+                // The SIS registry preserves the executable's secure ID.  An
+                // application entry uses this ID, whereas the package UID can
+                // be different for suite installers.
+                if (alserv->get_registration(file.sid) == nullptr) {
+                    continue;
+                }
+
+                info.push_back(std::to_string(pkg.uid));
+                info.push_back(std::to_string(file.sid));
+                info.push_back(common::ucs2_to_utf8(pkg.package_name));
+            }
+        }
+
         return info;
     }
 

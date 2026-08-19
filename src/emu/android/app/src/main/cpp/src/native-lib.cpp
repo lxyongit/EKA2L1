@@ -18,6 +18,8 @@
  */
 
 #include <jni.h>
+#include <android/log.h>
+#include <exception>
 #include <string>
 
 #include <android/state.h>
@@ -32,6 +34,7 @@
 #include <drivers/graphics/graphics.h>
 
 #include <common/android/jniutils.h>
+#include <loader/sis.h>
 
 #if EKA2L1_ARCH(ARM)
 #include <cpu/12l1r/tests/test_entry.h>
@@ -45,6 +48,8 @@
 ANativeWindow *s_surf;
 std::unique_ptr<eka2l1::android::emulator> state;
 bool inited = false;
+
+static constexpr const char *EXTERNAL_INSTALL_LOG_TAG = "EKA2L1-External";
 
 extern "C" jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     eka2l1::common::jni::virtual_machine = vm;
@@ -207,9 +212,14 @@ Java_com_github_eka2l1_emu_Emulator_getCurrentDevice(JNIEnv *env, jclass clazz) 
     return state->launcher->get_current_device();
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_github_eka2l1_emu_Emulator_isCurrentDeviceTouchScreen(JNIEnv *env, jclass clazz) {
+    return state->launcher->is_current_device_touch_screen();
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_com_github_eka2l1_emu_Emulator_installDevice(JNIEnv *env, jclass clazz, jstring rpkg_path,
-    jstring rom_path, jboolean install_rpkg) {
+    jstring rom_path, jboolean device_dump) {
     const char *cstr = env->GetStringUTFChars(rpkg_path, nullptr);
     std::string crpkg_path = std::string(cstr);
     env->ReleaseStringUTFChars(rpkg_path, cstr);
@@ -217,7 +227,49 @@ Java_com_github_eka2l1_emu_Emulator_installDevice(JNIEnv *env, jclass clazz, jst
     std::string crom_path = std::string(cstr);
     env->ReleaseStringUTFChars(rom_path, cstr);
 
-    return state->launcher->install_device(crpkg_path, crom_path, install_rpkg);
+    try {
+        __android_log_print(ANDROID_LOG_INFO, EXTERNAL_INSTALL_LOG_TAG,
+            "JNI installDevice entry=ROM_RPKG_OR_VPL deviceDump=%d rom=%s rpkg=%s",
+            static_cast<int>(device_dump), crom_path.c_str(), crpkg_path.c_str());
+        const jint result = state->launcher->install_device(crpkg_path, crom_path, device_dump);
+        __android_log_print(ANDROID_LOG_INFO, EXTERNAL_INSTALL_LOG_TAG,
+            "JNI installDevice result=%d", result);
+        return result;
+    } catch (const std::exception &e) {
+        __android_log_print(ANDROID_LOG_ERROR, EXTERNAL_INSTALL_LOG_TAG,
+            "JNI installDevice exception=%s", e.what());
+        // A malformed firmware dump must be reported to Java, never terminate
+        // the whole Android process through an uncaught native exception.
+        return eka2l1::device_installation_general_failure;
+    } catch (...) {
+        __android_log_print(ANDROID_LOG_ERROR, EXTERNAL_INSTALL_LOG_TAG,
+            "JNI installDevice unknown exception");
+        return eka2l1::device_installation_general_failure;
+    }
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_github_eka2l1_emu_Emulator_installRomDevice(JNIEnv *env, jclass clazz, jstring rom_path) {
+    const char *cstr = env->GetStringUTFChars(rom_path, nullptr);
+    std::string crom_path(cstr);
+    env->ReleaseStringUTFChars(rom_path, cstr);
+
+    try {
+        __android_log_print(ANDROID_LOG_INFO, EXTERNAL_INSTALL_LOG_TAG,
+            "JNI installRomDevice entry=ROM_DIRECT rom=%s", crom_path.c_str());
+        const jint result = state->launcher->install_rom_device(crom_path);
+        __android_log_print(ANDROID_LOG_INFO, EXTERNAL_INSTALL_LOG_TAG,
+            "JNI installRomDevice result=%d", result);
+        return result;
+    } catch (const std::exception &e) {
+        __android_log_print(ANDROID_LOG_ERROR, EXTERNAL_INSTALL_LOG_TAG,
+            "JNI installRomDevice exception=%s", e.what());
+        return eka2l1::device_installation_general_failure;
+    } catch (...) {
+        __android_log_print(ANDROID_LOG_ERROR, EXTERNAL_INSTALL_LOG_TAG,
+            "JNI installRomDevice unknown exception");
+        return eka2l1::device_installation_general_failure;
+    }
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -242,9 +294,57 @@ Java_com_github_eka2l1_emu_Emulator_getPackages(
     return jpackages;
 }
 
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_github_eka2l1_emu_Emulator_getPackageAppUids(
+    JNIEnv *env,
+    jclass clazz) {
+    std::vector<std::string> info = state->launcher->get_package_app_uids();
+    jobjectArray japps = env->NewObjectArray(static_cast<jsize>(info.size()),
+        env->FindClass("java/lang/String"),
+        nullptr);
+    for (jsize i = 0; i < info.size(); ++i)
+        env->SetObjectArrayElement(japps, i, env->NewStringUTF(info[i].c_str()));
+    return japps;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_github_eka2l1_emu_Emulator_uninstallPackage(JNIEnv *env, jclass clazz, jint uid, jint ext_index) {
     state->launcher->uninstall_package(uid, ext_index);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_github_eka2l1_emu_Emulator_getSisPackageUid(JNIEnv *env, jclass clazz, jstring path) {
+    const char *cstr = env->GetStringUTFChars(path, nullptr);
+    if (cstr == nullptr) {
+        return -1;
+    }
+
+    const std::string sis_path(cstr);
+    env->ReleaseStringUTFChars(path, cstr);
+    try {
+        const std::optional<eka2l1::loader::sis_type> type =
+            eka2l1::loader::identify_sis_type(sis_path);
+        if (!type.has_value()) {
+            return -1;
+        }
+
+        std::uint32_t package_uid = 0;
+        if (type.value() == eka2l1::loader::sis_type_old) {
+            const std::optional<eka2l1::loader::sis_old> legacy =
+                eka2l1::loader::parse_sis_old(sis_path);
+            if (!legacy.has_value()) {
+                return -1;
+            }
+            package_uid = legacy->header.uid1;
+        } else {
+            const eka2l1::loader::sis_contents contents = eka2l1::loader::parse_sis(
+                sis_path, type.value() == eka2l1::loader::sis_type_new_stub);
+            package_uid = contents.controller.info.uid.uid;
+        }
+        return static_cast<jlong>(package_uid);
+    } catch (...) {
+        return -1;
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL

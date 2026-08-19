@@ -202,4 +202,27 @@
     <string name="install_ng_game_more_than_one_game">There is more than one game in the given card game folder!</string>
     <string name="install_ng_game_no_game_info_file">The game information file does not exist in the card game folder!</string>
     <string name="install_ng_game_corrupted_game_info">游戏信息文件已损坏。请检查您的数据是否有效！</string>
+
+    <string name="external_launch_request_invalid">启动参数不完整，请提供系统类型和游戏文件。</string>
+    <string name="external_launch_preparing">正在准备 %1$s…</string>
+    <string name="external_launch_entry_missing">游戏已安装，但未找到可启动的游戏图标。</string>
+    <string name="external_launch_game_source_invalid">未找到已安装的游戏，请提供 SIS/SISX 文件、下载链接，或文件夹格式游戏中 system/apps 下的任意游戏文件。</string>
+    <string name="external_launch_game_install_failed">游戏安装失败（错误代码 %1$d）。</string>
+    <string name="external_launch_failed">无法启动游戏。</string>
+    <string name="external_launch_firmware_downloading">正在下载 %1$s 固件…</string>
+    <string name="external_launch_firmware_extracting">正在解压 %1$s 系统文件…</string>
+    <string name="external_launch_firmware_files_missing">下载的系统文件不完整，请重新下载。</string>
+    <string name="external_launch_firmware_installing">正在配置 %1$s…</string>
+    <string name="external_launch_firmware_install_failed">系统配置失败（错误代码 %1$d）。</string>
+    <string name="external_launch_device_missing">系统已配置完成，但无法加载对应的虚拟设备。</string>
+    <string name="external_launch_game_url_invalid">游戏链接必须指向 .sis 或 .sisx 文件。</string>
+    <string name="external_launch_game_downloading">正在下载游戏…</string>
+    <string name="external_launch_game_uri_unreadable">无法访问所选的游戏文件。</string>
+    <string name="external_launch_download_directory_failed">无法创建下载目录。</string>
+    <string name="external_launch_download_failed">下载失败（HTTP %1$d）。</string>
+    <string name="external_launch_firmware_directory_failed">无法创建系统文件目录。</string>
+    <string name="external_launch_firmware_archive_invalid">系统文件压缩包无效。</string>
+    <string name="external_launch_firmware_extract_directory_failed">无法解压系统文件目录。</string>
+    <string name="external_launch_firmware_extract_file_failed">无法解压系统文件。</string>
+    <string name="external_launch_device_unavailable">当前系统对应的虚拟设备不可用。</string>
 </resources>
