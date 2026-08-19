@@ -163,6 +163,21 @@ public final class ThirdPartyLaunchCoordinator {
                 int deviceIndex = deviceInstallation.index;
                 String gameStateKey = firmware.system + "\n" + game;
                 if (isNGage2Package(game)) {
+                    // N-Gage 2.0 installs the package only after its Games app
+                    // starts. Record the current registry before that first
+                    // launch so later requests can target the installed game,
+                    // rather than asking Games to install the package again.
+                    Game installedNGage2Game = findInstalledGame(game, gameTitle, gameStateKey);
+                    if (installedNGage2Game != null) {
+                        Game gameToLaunch = installedNGage2Game;
+                        int deviceToUse = deviceIndex;
+                        MAIN.post(() -> {
+                            dialog.dismiss();
+                            startGame(activity, gameToLaunch, deviceToUse);
+                        });
+                        return;
+                    }
+
                     Game ngage2Launcher = findNGage2Launcher();
                     File stagedGame = getStagedNGage2Game(gameStateKey);
                     if (stagedGame == null) {
@@ -179,6 +194,11 @@ public final class ThirdPartyLaunchCoordinator {
                         MAIN.post(() -> restartForInstalledGame(activity, intent, dialog));
                         return;
                     }
+
+                    if (hasPendingGameInstallation(gameStateKey)) {
+                        throw new IOException(activity.getString(R.string.external_launch_entry_missing));
+                    }
+                    savePreInstallState(gameStateKey, Emulator.getApps(), Emulator.getPackages());
 
                     Game launcherToRun = ngage2Launcher;
                     int deviceToUse = deviceIndex;
