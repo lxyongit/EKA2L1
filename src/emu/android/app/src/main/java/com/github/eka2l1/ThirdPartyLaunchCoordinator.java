@@ -52,7 +52,7 @@ import java.util.zip.ZipInputStream;
 /** Coordinates an installation request received from another Android application. */
 public final class ThirdPartyLaunchCoordinator {
     private static final String LOG_TAG = "EKA2L1-External";
-    private static final String DIAGNOSTIC_VERSION = "s60-folder-game-v2";
+    private static final String DIAGNOSTIC_VERSION = "ngage2-external-launch-v1";
 
     public static final String ACTION_LAUNCH_GAME = "com.gzhuaiyun.eka2l1.action.LAUNCH_GAME";
     public static final String ACTION_DELETE_GAME = "com.gzhuaiyun.eka2l1.action.DELETE_GAME";
@@ -70,6 +70,16 @@ public final class ThirdPartyLaunchCoordinator {
     private static final String GAME_PRE_INSTALL_UIDS_PREF_PREFIX = "external-game-pre-install-uids-";
     private static final String GAME_PRE_INSTALL_PACKAGE_UIDS_PREF_PREFIX =
             "external-game-pre-install-package-uids-";
+    private static final String GAME_NGAGE2_STAGED_PATH_PREF_PREFIX =
+            "external-ngage2-staged-path-";
+    private static final long NGAGE2_LAUNCHER_UID = 0x20007B39L;
+    private static final String NGAGE2_LAUNCHER_URL =
+            "https://cdn.lxyong.com/static/nokia/N-Gage%202.0%20v1.40.1557%20by%20BodyZ,%20Fixed%20by%20FROST_A-52.sis";
+    private static final String NGAGE2_LAUNCHER_FILENAME =
+            "N-Gage 2.0 v1.40.1557 by BodyZ, Fixed by FROST_A-52.sis";
+    // Android's native configuration uses "data" as its storage root, so this
+    // is the host path mounted as the current device's E: n-gage directory.
+    private static final String NGAGE2_STAGING_DIRECTORY = "data/drives/e/n-gage";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Map<String, Firmware> FIRMWARES = new HashMap<>();
 
@@ -152,6 +162,34 @@ public final class ThirdPartyLaunchCoordinator {
                 }
                 int deviceIndex = deviceInstallation.index;
                 String gameStateKey = firmware.system + "\n" + game;
+                if (isNGage2Package(game)) {
+                    Game ngage2Launcher = findNGage2Launcher();
+                    File stagedGame = getStagedNGage2Game(gameStateKey);
+                    if (stagedGame == null) {
+                        String gamePath = materializeGame(activity, game, dialog);
+                        if (gamePath == null) {
+                            throw new IOException(activity.getString(
+                                    R.string.external_launch_game_source_invalid));
+                        }
+                        stagedGame = stageNGage2Game(gameStateKey, gamePath);
+                    }
+
+                    if (ngage2Launcher == null) {
+                        installNGage2Launcher(activity, dialog);
+                        MAIN.post(() -> restartForInstalledGame(activity, intent, dialog));
+                        return;
+                    }
+
+                    Game launcherToRun = ngage2Launcher;
+                    int deviceToUse = deviceIndex;
+                    Log.i(LOG_TAG, "launch N-Gage 2.0 app=" + launcherToRun.uid
+                            + " game=" + stagedGame.getAbsolutePath());
+                    MAIN.post(() -> {
+                        dialog.dismiss();
+                        startGame(activity, launcherToRun, deviceToUse);
+                    });
+                    return;
+                }
                 // Package registrations are device-specific. The requested
                 // device is now the one loaded by this native instance.
                 Game installedGame = findInstalledGame(game, gameTitle, gameStateKey);
@@ -380,6 +418,80 @@ public final class ThirdPartyLaunchCoordinator {
         return findGameAddedSinceInstall(game, gameTitle, gameStateKey, apps, store);
     }
 
+    private static Game findNGage2Launcher() {
+        String[] apps = Emulator.getApps();
+        for (int i = 0; i + 1 < apps.length; i += 2) {
+            if (Long.toString(NGAGE2_LAUNCHER_UID).equals(apps[i])) {
+                return new Game(NGAGE2_LAUNCHER_UID, apps[i + 1]);
+            }
+        }
+        return null;
+    }
+
+    private static void installNGage2Launcher(Context context, LaunchProgressDialog dialog)
+            throws IOException {
+        File launcher = new File(Emulator.getEmulatorDir(),
+                "downloads/ngage2/" + NGAGE2_LAUNCHER_FILENAME);
+        if (!launcher.isFile() || launcher.length() == 0) {
+            dialog.showDownload(context.getString(R.string.external_launch_ngage2_downloading));
+            download(context, NGAGE2_LAUNCHER_URL, launcher, dialog);
+        }
+
+        Log.i(LOG_TAG, "install N-Gage 2.0 launcher=" + fileInfo(launcher));
+        int result = Emulator.installApp(launcher.getAbsolutePath());
+        if (result != 0) {
+            throw new IOException(context.getString(R.string.external_launch_game_install_failed,
+                    result));
+        }
+    }
+
+    private static File getStagedNGage2Game(String gameStateKey) throws IOException {
+        String path = AppDataStore.getAndroidStore().getString(
+                GAME_NGAGE2_STAGED_PATH_PREF_PREFIX + hash(gameStateKey), null);
+        if (path == null || path.isEmpty()) {
+            return null;
+        }
+        File game = new File(path);
+        if (!game.isFile() || game.length() == 0) {
+            return null;
+        }
+
+        File stagingDirectory = new File(Emulator.getEmulatorDir(), NGAGE2_STAGING_DIRECTORY)
+                .getCanonicalFile();
+        if (stagingDirectory.equals(game.getParentFile().getCanonicalFile())) {
+            return game;
+        }
+        // Versions before this path was corrected put packages in
+        // <emulator>/drives/e/n-gage. Preserve already-imported content by
+        // moving it to the directory that is actually mounted as E:.
+        return stageNGage2Game(gameStateKey, game.getAbsolutePath());
+    }
+
+    private static File stageNGage2Game(String gameStateKey, String gamePath) throws IOException {
+        File source = new File(gamePath).getCanonicalFile();
+        if (!source.isFile() || !isNGage2Package(source.getName())) {
+            throw new IOException("Invalid N-Gage 2.0 package");
+        }
+
+        File destinationDirectory = new File(Emulator.getEmulatorDir(), NGAGE2_STAGING_DIRECTORY);
+        if (!destinationDirectory.exists() && !destinationDirectory.mkdirs()) {
+            throw new IOException("Can't create N-Gage 2.0 package directory");
+        }
+        File destination = new File(destinationDirectory, source.getName());
+        if (!source.equals(destination.getCanonicalFile())) {
+            try (InputStream input = new BufferedInputStream(new FileInputStream(source));
+                 FileOutputStream output = new FileOutputStream(destination)) {
+                copy(input, output);
+            }
+        }
+
+        AppDataStore store = AppDataStore.getAndroidStore();
+        store.putString(GAME_NGAGE2_STAGED_PATH_PREF_PREFIX + hash(gameStateKey),
+                destination.getAbsolutePath());
+        store.save();
+        return destination;
+    }
+
     private static Game findGameAddedSinceInstall(String game, String gameTitle, String gameStateKey,
                                                   String[] apps, AppDataStore store) {
         String value = store.getString(GAME_PRE_INSTALL_UIDS_PREF_PREFIX + hash(gameStateKey), null);
@@ -517,6 +629,7 @@ public final class ThirdPartyLaunchCoordinator {
         store.putString(GAME_UID_PREF_PREFIX + hash(gameStateKey), "");
         store.putString(GAME_PRE_INSTALL_UIDS_PREF_PREFIX + hash(gameStateKey), "");
         store.putString(GAME_PRE_INSTALL_PACKAGE_UIDS_PREF_PREFIX + hash(gameStateKey), "");
+        store.putString(GAME_NGAGE2_STAGED_PATH_PREF_PREFIX + hash(gameStateKey), "");
         store.save();
     }
 
@@ -654,7 +767,7 @@ public final class ThirdPartyLaunchCoordinator {
     private static String materializeGame(Context context, String game, LaunchProgressDialog dialog) throws IOException {
         if (game.startsWith("http://") || game.startsWith("https://")) {
             String name = new File(Uri.parse(game).getPath()).getName();
-            if (!isSis(name)) {
+            if (!isSis(name) && !isNGage2Package(name)) {
                 throw new IOException(context.getString(R.string.external_launch_game_url_invalid));
             }
             File target = new File(Emulator.getEmulatorDir(), "downloads/games/" + hash(game) + "-" + name);
@@ -666,8 +779,8 @@ public final class ThirdPartyLaunchCoordinator {
         }
         if (game.startsWith("content://")) {
             String name = Uri.parse(game).getLastPathSegment();
-            if (name == null || !isSis(name)) {
-                name = hash(game) + ".sis";
+            if (name == null || (!isSis(name) && !isNGage2Package(name))) {
+                name = hash(game) + (isNGage2Package(game) ? ".n-gage" : ".sis");
             }
             File target = new File(Emulator.getEmulatorDir(), "downloads/games/" + name);
             target.getParentFile().mkdirs();
@@ -685,7 +798,7 @@ public final class ThirdPartyLaunchCoordinator {
         if (!localFile.isFile()) {
             return null;
         }
-        if (isSis(localFile.getName())) {
+        if (isSis(localFile.getName()) || isNGage2Package(localFile.getName())) {
             return localFile.getAbsolutePath();
         }
         return findFolderGameRoot(localFile.getAbsolutePath()) != null
@@ -695,6 +808,10 @@ public final class ThirdPartyLaunchCoordinator {
     private static boolean isSis(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
         return lower.endsWith(".sis") || lower.endsWith(".sisx");
+    }
+
+    private static boolean isNGage2Package(String name) {
+        return name != null && name.toLowerCase(Locale.ROOT).endsWith(".n-gage");
     }
 
     /**

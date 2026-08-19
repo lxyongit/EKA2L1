@@ -259,7 +259,7 @@
     <string name="external_launch_request_invalid">Launch request is incomplete. A system and game must be provided.</string>
     <string name="external_launch_preparing">Preparing %1$s…</string>
     <string name="external_launch_entry_missing">The game was installed, but no app entry was found to launch it.</string>
-    <string name="external_launch_game_source_invalid">The game is not installed. Provide a SIS/SISX file, a link to one, or any game file under system/apps for a folder-format game.</string>
+    <string name="external_launch_game_source_invalid">The game is not installed. Provide a SIS/SISX or .n-gage file, a link to one, or any game file under system/apps for a folder-format game.</string>
     <string name="external_launch_game_install_failed">Couldn\'t install the game (error %1$d).</string>
     <string name="external_launch_failed">Couldn\'t start the game.</string>
     <string name="external_launch_firmware_downloading">Downloading %1$s firmware…</string>
@@ -268,8 +268,9 @@
     <string name="external_launch_firmware_installing">Setting up %1$s…</string>
     <string name="external_launch_firmware_install_failed">Couldn\'t set up the system (error %1$d).</string>
     <string name="external_launch_device_missing">The system was set up, but the virtual device could not be loaded.</string>
-    <string name="external_launch_game_url_invalid">The game link must point to a .sis or .sisx file.</string>
+    <string name="external_launch_game_url_invalid">The game link must point to a .sis, .sisx, or .n-gage file.</string>
     <string name="external_launch_game_downloading">Downloading game…</string>
+    <string name="external_launch_ngage2_downloading">Downloading N-Gage 2.0…</string>
     <string name="external_launch_game_uri_unreadable">Can\'t access the selected game file.</string>
     <string name="external_launch_download_directory_failed">Can\'t create the download folder.</string>
     <string name="external_launch_download_failed">Download failed (HTTP %1$d).</string>
