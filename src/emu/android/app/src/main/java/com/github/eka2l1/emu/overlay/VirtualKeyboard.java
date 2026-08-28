@@ -795,9 +795,6 @@ public class VirtualKeyboard implements Overlay, Runnable {
     public void resize(RectF screen, RectF virtualScreen) {
         this.screen = screen;
         this.virtualScreen = virtualScreen;
-        float width = screen.width();
-        float height = screen.height();
-        boolean landscape = width > height;
         float maxSize = Math.max(screen.width(), screen.height());
         float minSize = Math.min(screen.width(), screen.height());
         boolean nonWide = maxSize / minSize < 2;
@@ -807,15 +804,10 @@ public class VirtualKeyboard implements Overlay, Runnable {
                 snapRadius = keyScales[i];
             }
         }
-        if (nonWide || landscape) {
-            // Wide games previously let the long edge determine every cap,
-            // which made the keyboard dominate ultra-wide landscape screens.
-            // Keep the regular phone-key scale, while capping it from the
-            // short edge so the left/right clusters remain comfortably clear
-            // of the game view.
-            keySize = landscape
-                    ? Math.min(maxSize / 12F, minSize / 5.25F)
-                    : maxSize / 12F;
+        if (nonWide) {
+            // Derive the size from the same dimensions a portrait layout uses.
+            // Rotating the device must move keys without changing their size.
+            keySize = maxSize / 12F;
         } else {
             keySize = minSize / 6.5F;
         }

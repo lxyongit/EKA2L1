@@ -33,6 +33,17 @@ else()
     qt5_create_translation(QM_FILES ${CMAKE_CURRENT_SOURCE_DIR} ${TS_FILES})
 endif()
 
+# qt_create_translation makes each QM depend on lupdate's timestamp file, but
+# not on its TS source. Keep manual translator edits from being skipped by an
+# incremental package build: a newer TS must always regenerate its embedded QM.
+list(LENGTH TS_FILES TRANSLATION_FILE_COUNT)
+math(EXPR TRANSLATION_FILE_LAST_INDEX "${TRANSLATION_FILE_COUNT} - 1")
+foreach(TRANSLATION_FILE_INDEX RANGE ${TRANSLATION_FILE_LAST_INDEX})
+    list(GET TS_FILES ${TRANSLATION_FILE_INDEX} TS_FILE)
+    list(GET QM_FILES ${TRANSLATION_FILE_INDEX} QM_FILE)
+    add_custom_command(OUTPUT ${QM_FILE} APPEND DEPENDS ${TS_FILE})
+endforeach()
+
 set(LANGUAGE_QRC_FILE ${CMAKE_CURRENT_BINARY_DIR}/languages.qrc)
 file(WRITE ${LANGUAGE_QRC_FILE} "<RCC><qresource prefix=\"languages\">\n")
 foreach (QM ${QM_FILES})

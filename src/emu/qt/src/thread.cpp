@@ -374,6 +374,11 @@ namespace eka2l1::desktop {
                                "\t\t\t Example: --device RH-29",
             device_set_option_handler);
         parser.add("--install, -i", "Install a SIS.", app_install_option_handler);
+        parser.add("--install-and-exit", "Install a SIS/SISX package without opening the UI.",
+            app_install_and_exit_option_handler);
+        parser.add("--install-device", "Install a ROM device, optionally followed by its RPKG, then exit.\n"
+                                       "\t\t\t Example: --install-device C:\\firmware\\SYM.ROM C:\\firmware\\device.rpkg",
+            device_install_option_handler);
         parser.add("--remove, -r", "Remove an package.", package_remove_option_handler);
         parser.add("--fullscreen, -f", "Display the emulator in fullscreen.", fullscreen_option_handler);
         parser.add("--mount, -m", "Load a folder/zip as a Game Card ROM.", mount_card_option_handler);
@@ -401,6 +406,16 @@ namespace eka2l1::desktop {
                 os_thread_obj.join();
 
                 return -1;
+            }
+            if (state.command_line_action_completed) {
+                // The OS thread is already inside the emulation loop. Signal
+                // it to leave that loop before joining, otherwise a successful
+                // non-interactive install remains alive indefinitely.
+                state.should_emu_quit = true;
+                state.graphics_event.set();
+                state.kill_event.set();
+                os_thread_obj.join();
+                return 0;
             }
         }
 

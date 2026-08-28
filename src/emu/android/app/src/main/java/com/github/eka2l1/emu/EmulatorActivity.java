@@ -95,12 +95,12 @@ public class EmulatorActivity extends AppCompatActivity {
     // per-profile colour or opacity fields: the keypad and its surround form
     // one visual surface.
     private static final int GAME_SURFACE_COLOR = 0x0B1218;
-    private static final int KEYPAD_ALPHA = 0xE8;
-    private static final int KEYPAD_BACKGROUND = 0x1D2B35;
-    private static final int KEYPAD_FOREGROUND = 0xF4FAFD;
-    private static final int KEYPAD_BACKGROUND_SELECTED = 0x2B9DCE;
-    private static final int KEYPAD_FOREGROUND_SELECTED = 0x07141B;
-    private static final int KEYPAD_OUTLINE = 0x6F9BB0;
+    private static final int KEYPAD_ALPHA = 0xA8;
+    private static final int KEYPAD_BACKGROUND = 0xE9EEF1;
+    private static final int KEYPAD_FOREGROUND = 0x263238;
+    private static final int KEYPAD_BACKGROUND_SELECTED = 0xC5DDE8;
+    private static final int KEYPAD_FOREGROUND_SELECTED = 0x102027;
+    private static final int KEYPAD_OUTLINE = 0xB7C2C9;
     private static final Gson gson = new GsonBuilder().setPrettyPrinting().create();
 
     private final ActivityResultLauncher<String[]> permissionsLauncher = registerForActivityResult(

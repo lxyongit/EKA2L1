@@ -25,7 +25,9 @@
 #include <qt/mainwindow.h>
 #include <qt/state.h>
 #include <system/devices.h>
+#include <system/installation/rpkg.h>
 
+#include <loader/sis.h>
 #include <package/manager.h>
 
 #if ENABLE_SCRIPTING
@@ -43,9 +45,34 @@
 #include <vfs/vfs.h>
 #include <qt/utils.h>
 
+#include <cstdint>
 #include <iostream>
+#include <optional>
+#include <unordered_set>
 
 using namespace eka2l1;
+
+std::optional<std::uint32_t> sis_package_uid(const char *path) {
+    if (!path) {
+        return std::nullopt;
+    }
+
+    try {
+        const std::optional<loader::sis_type> type = loader::identify_sis_type(path);
+        if (!type.has_value()) {
+            return std::nullopt;
+        }
+        if (type.value() == loader::sis_type_old) {
+            const std::optional<loader::sis_old> contents = loader::parse_sis_old(path);
+            return contents.has_value() ? std::optional<std::uint32_t>(contents->header.uid1) : std::nullopt;
+        }
+
+        const loader::sis_contents contents = loader::parse_sis(path, type.value() == loader::sis_type_new_stub);
+        return contents.controller.info.uid.uid;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
 
 bool app_install_option_handler(eka2l1::common::arg_parser *parser, void *userdata, std::string *err) {
     const char *path = parser->next_token();
@@ -60,13 +87,126 @@ bool app_install_option_handler(eka2l1::common::arg_parser *parser, void *userda
     // Since it's inconvenient for user to specify the drive (they are all the same on computer),
     // and it's better to install in C since there is many apps required
     // to be in it and hardcoded the drive, just hardcode drive E here.
-    bool result = emu->symsys->install_package(common::utf8_to_ucs2(path), drive_e);
+    const int result = emu->symsys->install_package(common::utf8_to_ucs2(path), drive_e);
 
-    if (!result) {
+    if (result != package::installation_result_success) {
         *err = "Installation of SIS failed";
         return false;
     }
 
+    return true;
+}
+
+bool app_install_and_exit_option_handler(eka2l1::common::arg_parser *parser, void *userdata, std::string *err) {
+    const char *package_path = parser->peek_token();
+    const std::optional<std::uint32_t> requested_package_uid = sis_package_uid(package_path);
+    desktop::emulator *emu = reinterpret_cast<desktop::emulator *>(userdata);
+    manager::packages *package_manager = emu->symsys->get_packages();
+    kernel_system *kern = emu->symsys->get_kernel_system();
+    eka2l1::applist_server *svr = kern
+        ? reinterpret_cast<eka2l1::applist_server *>(kern->get_by_name<service::server>(
+            get_app_list_server_name_by_epocver(kern->get_epoc_version())))
+        : nullptr;
+    std::unordered_set<std::uint32_t> existing_app_uids;
+    std::unordered_set<std::uint32_t> existing_package_uids;
+    if (svr) {
+        for (const auto &reg : svr->get_registerations()) {
+            existing_app_uids.insert(reg.mandatory_info.uid);
+        }
+    }
+    if (package_manager) {
+        for (const auto &entry : *package_manager) {
+            existing_package_uids.insert(entry.first);
+        }
+    }
+
+    if (!app_install_option_handler(parser, userdata, err)) {
+        return false;
+    }
+
+    // Package installation does not notify the desktop app list immediately.
+    // Rescan here so external launchers can receive the stable application UID
+    // without booting the emulator a second time just to query the registry.
+    bool reported_app = false;
+    if (svr) {
+        svr->rescan_registries(emu->symsys->get_io_system());
+        for (auto &reg : svr->get_registerations()) {
+            if (existing_app_uids.find(reg.mandatory_info.uid) != existing_app_uids.end()) {
+                continue;
+            }
+            std::cout << "RETROAPP_INSTALLED_APP\t0x" << std::hex << reg.mandatory_info.uid << std::dec << "\t"
+                      << common::ucs2_to_utf8(reg.mandatory_info.long_caption.to_std_string(nullptr)) << "\n";
+            reported_app = true;
+        }
+    }
+
+    // The command is processed before the emulated system has fully booted,
+    // so AppList may not exist yet. The SIS registry is already updated at
+    // this point; its package UID is the launch UID for the usual single-app
+    // SIS/SISX package and gives desktop launchers a usable fallback.
+    if (!reported_app && package_manager) {
+        for (const auto &entry : *package_manager) {
+            if (existing_package_uids.find(entry.first) != existing_package_uids.end()) {
+                continue;
+            }
+            std::cout << "RETROAPP_INSTALLED_APP\t0x" << std::hex << entry.first << std::dec << "\t"
+                      << common::ucs2_to_utf8(entry.second.package_name) << "\n";
+            reported_app = true;
+        }
+    }
+
+    // Reinstalling an already registered package does not add a new registry
+    // entry. Report the package UID read from the SIS header so the caller
+    // still receives a stable launch candidate, even for opaque filenames.
+    if (!reported_app && requested_package_uid.has_value()) {
+        std::string caption;
+        if (svr) {
+            if (auto *reg = svr->get_registration(requested_package_uid.value())) {
+                caption = common::ucs2_to_utf8(reg->mandatory_info.long_caption.to_std_string(nullptr));
+            }
+        }
+        if (caption.empty() && package_manager) {
+            if (auto *pkg = package_manager->package(requested_package_uid.value())) {
+                caption = common::ucs2_to_utf8(pkg->package_name);
+            }
+        }
+        std::cout << "RETROAPP_INSTALLED_APP\t0x" << std::hex << requested_package_uid.value() << std::dec << "\t"
+                  << caption << "\n";
+    }
+
+    emu->command_line_action_completed = true;
+    return true;
+}
+
+// Installs a raw ROM and, when that ROM requires it, its companion RPKG.
+// This is intentionally separate from the interactive device dialog so a
+// frontend can provision an exact device before it starts a game.
+bool device_install_option_handler(eka2l1::common::arg_parser *parser, void *userdata, std::string *err) {
+    const char *rom_path = parser->next_token();
+    if (!rom_path) {
+        *err = "Request to install a device, but ROM path not given";
+        return false;
+    }
+
+    const char *rpkg_path = parser->peek_token();
+    if (rpkg_path && std::string(rpkg_path).rfind("--", 0) != 0) {
+        parser->next_token();
+    } else {
+        rpkg_path = "";
+    }
+
+    desktop::emulator *emu = reinterpret_cast<desktop::emulator *>(userdata);
+    const std::string storage = emu->conf.storage;
+    const auto result = loader::install_rom_with_optional_rpkg(
+        emu->symsys->get_device_manager(), rom_path, rpkg_path,
+        add_path(storage, "roms/"), add_path(storage, "drives/z/"), nullptr, nullptr);
+    if (result != device_installation_none && result != device_installation_already_exist) {
+        *err = "Device installation failed with error code " + std::to_string(result);
+        return false;
+    }
+
+    emu->symsys->get_device_manager()->save_devices();
+    emu->command_line_action_completed = true;
     return true;
 }
 
@@ -231,8 +371,16 @@ bool list_app_option_handler(eka2l1::common::arg_parser *parser, void *userdata,
         return false;
     }
 
-    [[maybe_unused]] const auto &regs = svr->get_registerations();
-    return false;
+    // This intentionally uses a machine-readable prefix. Desktop frontends
+    // compare the registry before and after a SIS installation, then launch
+    // the newly registered app by UID instead of relying on a display title.
+    for (auto &reg : svr->get_registerations()) {
+        std::cout << "RETROAPP_APP\t0x" << std::hex << reg.mandatory_info.uid << std::dec << "\t"
+                  << common::ucs2_to_utf8(reg.mandatory_info.long_caption.to_std_string(nullptr)) << "\n";
+    }
+
+    emu->command_line_action_completed = true;
+    return true;
 }
 
 bool list_devices_option_handler(eka2l1::common::arg_parser *parser, void *userdata, std::string *err) {
@@ -366,11 +514,12 @@ bool device_set_option_handler(eka2l1::common::arg_parser *parser, void *userdat
         return false;
     }
 
+    const std::string device_id(device);
     auto &devices_list = emu->symsys->get_device_manager()->get_devices();
     bool found = false;
 
     for (std::size_t i = 0; i < devices_list.size(); i++) {
-        if (device == devices_list[i].firmware_code) {
+        if (device_id == devices_list[i].firmware_code || device_id == devices_list[i].model) {
             if (emu->conf.device != static_cast<int>(i)) {
                 emu->conf.device = static_cast<int>(i);
                 emu->symsys->set_device(static_cast<std::uint8_t>(i));

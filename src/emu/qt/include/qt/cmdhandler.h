@@ -27,6 +27,8 @@ namespace eka2l1::common {
 }
 
 bool app_install_option_handler(eka2l1::common::arg_parser *parser, void *userdata, std::string *err);
+bool app_install_and_exit_option_handler(eka2l1::common::arg_parser *parser, void *userdata, std::string *err);
+bool device_install_option_handler(eka2l1::common::arg_parser *parser, void *userdata, std::string *err);
 bool package_remove_option_handler(eka2l1::common::arg_parser *parser, void *userdata, std::string *err);
 bool app_specifier_option_handler(eka2l1::common::arg_parser *parser, void *userdata, std::string *err);
 bool help_option_handler(eka2l1::common::arg_parser *parser, void *userdata, std::string *err);

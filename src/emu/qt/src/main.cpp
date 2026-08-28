@@ -77,7 +77,13 @@ int main(int argc, char *argv[]) {
     qRegisterMetaType<eka2l1::drivers::input_event>("eka2l1::drivers::input_event");
 
 #if !EKA2L1_PLATFORM(WIN32)
-    QString data_path = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/EKA2L1/";
+    const QByteArray configured_data_path = qgetenv("EKA2L1_DATA_DIR");
+    QString data_path = configured_data_path.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/EKA2L1/"
+        : QString::fromUtf8(configured_data_path);
+    if (!data_path.endsWith('/')) {
+        data_path += '/';
+    }
     QDir root_dir = QDir::root();
     root_dir.mkpath(data_path);
     std::string data_path_str = data_path.toUtf8().toStdString();

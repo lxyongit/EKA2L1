@@ -43,7 +43,7 @@ android {
         minSdkVersion 21
         targetSdkVersion 34
         versionCode 12
-        versionName "0.1.0"
+        versionName "0.1.0-1"
         ndkVersion = '25.1.8937393'
         buildConfigField "String", "GIT_HASH", "\"${getGitHash()}\""
         ndk {

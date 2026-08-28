@@ -76,6 +76,9 @@ namespace eka2l1::desktop {
         bool first_time;
         bool init_fullscreen;
         bool app_launch_from_command_line;
+        // A command-line provisioning action completed successfully and does
+        // not need the interactive frontend to remain open.
+        bool command_line_action_completed;
         bool inited_graphics;
         bool stretch_to_fill_display;
 

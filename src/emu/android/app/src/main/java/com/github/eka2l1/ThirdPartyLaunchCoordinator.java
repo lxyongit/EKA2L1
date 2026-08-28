@@ -72,6 +72,8 @@ public final class ThirdPartyLaunchCoordinator {
             "external-game-pre-install-package-uids-";
     private static final String GAME_NGAGE2_STAGED_PATH_PREF_PREFIX =
             "external-ngage2-staged-path-";
+    private static final String GAME_NGAGE2_REPAIR_ATTEMPTED_PREF_PREFIX =
+            "external-ngage2-repair-attempted-";
     private static final long NGAGE2_LAUNCHER_UID = 0x20007B39L;
     private static final String NGAGE2_LAUNCHER_URL =
             "https://cdn.lxyong.com/static/nokia/N-Gage%202.0%20v1.40.1557%20by%20BodyZ,%20Fixed%20by%20FROST_A-52.sis";
@@ -169,6 +171,7 @@ public final class ThirdPartyLaunchCoordinator {
                     // rather than asking Games to install the package again.
                     Game installedNGage2Game = findInstalledGame(game, gameTitle, gameStateKey);
                     if (installedNGage2Game != null) {
+                        clearNGage2RepairAttempt(gameStateKey);
                         Game gameToLaunch = installedNGage2Game;
                         int deviceToUse = deviceIndex;
                         MAIN.post(() -> {
@@ -179,6 +182,34 @@ public final class ThirdPartyLaunchCoordinator {
                     }
 
                     Game ngage2Launcher = findNGage2Launcher();
+                    if (ngage2Launcher == null) {
+                        installNGage2Launcher(activity, dialog);
+                        MAIN.post(() -> restartForInstalledGame(activity, intent, dialog));
+                        return;
+                    }
+
+                    if (hasPendingGameInstallation(gameStateKey)) {
+                        if (!hasNGage2RepairAttempted(gameStateKey)) {
+                            Log.w(LOG_TAG, "N-Gage 2.0 game has no app entry; reinstalling launcher");
+                            installNGage2Launcher(activity, dialog);
+                            removeStagedNGage2Game(gameStateKey);
+                            markNGage2RepairAttempted(gameStateKey);
+                            MAIN.post(() -> restartForInstalledGame(activity, intent, dialog));
+                            return;
+                        }
+
+                        // N-Gage 2.0 games do not always expose a separate
+                        // Symbian application icon. The package has already
+                        // been consumed, so open Games without staging it again.
+                        Game launcherToRun = ngage2Launcher;
+                        int deviceToUse = deviceIndex;
+                        MAIN.post(() -> {
+                            dialog.dismiss();
+                            startGame(activity, launcherToRun, deviceToUse);
+                        });
+                        return;
+                    }
+
                     File stagedGame = getStagedNGage2Game(gameStateKey);
                     if (stagedGame == null) {
                         String gamePath = materializeGame(activity, game, dialog);
@@ -187,16 +218,6 @@ public final class ThirdPartyLaunchCoordinator {
                                     R.string.external_launch_game_source_invalid));
                         }
                         stagedGame = stageNGage2Game(gameStateKey, gamePath);
-                    }
-
-                    if (ngage2Launcher == null) {
-                        installNGage2Launcher(activity, dialog);
-                        MAIN.post(() -> restartForInstalledGame(activity, intent, dialog));
-                        return;
-                    }
-
-                    if (hasPendingGameInstallation(gameStateKey)) {
-                        throw new IOException(activity.getString(R.string.external_launch_entry_missing));
                     }
                     savePreInstallState(gameStateKey, Emulator.getApps(), Emulator.getPackages());
 
@@ -435,6 +456,16 @@ public final class ThirdPartyLaunchCoordinator {
                 return new Game(uid, title);
             }
         }
+
+        String[] packageApps = Emulator.getPackageAppUids();
+        for (int i = 0; i + 2 < packageApps.length; i += 3) {
+            if (gameMatchesTitle(game, packageApps[i + 2])
+                    || gameMatchesTitle(gameTitle, packageApps[i + 2])) {
+                long uid = Long.parseLong(packageApps[i + 1]);
+                saveGameUid(gameStateKey, uid);
+                return new Game(uid, packageApps[i + 2]);
+            }
+        }
         return findGameAddedSinceInstall(game, gameTitle, gameStateKey, apps, store);
     }
 
@@ -512,6 +543,19 @@ public final class ThirdPartyLaunchCoordinator {
         return destination;
     }
 
+    private static void removeStagedNGage2Game(String gameStateKey) throws IOException {
+        AppDataStore store = AppDataStore.getAndroidStore();
+        String path = store.getString(GAME_NGAGE2_STAGED_PATH_PREF_PREFIX + hash(gameStateKey), null);
+        if (path != null && !path.isEmpty()) {
+            File game = new File(path);
+            if (game.isFile() && !game.delete()) {
+                throw new IOException("Can't remove installed N-Gage 2.0 package");
+            }
+        }
+        store.putString(GAME_NGAGE2_STAGED_PATH_PREF_PREFIX + hash(gameStateKey), "");
+        store.save();
+    }
+
     private static Game findGameAddedSinceInstall(String game, String gameTitle, String gameStateKey,
                                                   String[] apps, AppDataStore store) {
         String value = store.getString(GAME_PRE_INSTALL_UIDS_PREF_PREFIX + hash(gameStateKey), null);
@@ -568,13 +612,18 @@ public final class ThirdPartyLaunchCoordinator {
                     continue;
                 }
                 Game registeredApp = findAppByUid(apps, packageApps[i + 1]);
-                if (registeredApp != null &&
-                        (gameMatchesTitle(game, packageApps[i + 2])
-                                || gameMatchesTitle(gameTitle, packageApps[i + 2])
-                                || newGame == null)) {
-                    saveGameUid(gameStateKey, registeredApp.uid);
+                // N-Gage 2.0 games may intentionally hide their application
+                // registration. getPackageAppUids() still exposes the game's
+                // secure ID, which launchApp can use even though getApps()
+                // omits the hidden icon.
+                Game packageApp = registeredApp != null ? registeredApp
+                        : new Game(Long.parseLong(packageApps[i + 1]), packageApps[i + 2]);
+                if (gameMatchesTitle(game, packageApps[i + 2])
+                        || gameMatchesTitle(gameTitle, packageApps[i + 2])
+                        || newGame == null) {
+                    saveGameUid(gameStateKey, packageApp.uid);
                     clearPendingGameInstallation(gameStateKey);
-                    return registeredApp;
+                    return packageApp;
                 }
             }
         }
@@ -644,12 +693,30 @@ public final class ThirdPartyLaunchCoordinator {
         store.save();
     }
 
+    private static boolean hasNGage2RepairAttempted(String gameStateKey) {
+        return AppDataStore.getAndroidStore().getBoolean(
+                GAME_NGAGE2_REPAIR_ATTEMPTED_PREF_PREFIX + hash(gameStateKey), false);
+    }
+
+    private static void markNGage2RepairAttempted(String gameStateKey) {
+        AppDataStore store = AppDataStore.getAndroidStore();
+        store.putBoolean(GAME_NGAGE2_REPAIR_ATTEMPTED_PREF_PREFIX + hash(gameStateKey), true);
+        store.save();
+    }
+
+    private static void clearNGage2RepairAttempt(String gameStateKey) {
+        AppDataStore store = AppDataStore.getAndroidStore();
+        store.putBoolean(GAME_NGAGE2_REPAIR_ATTEMPTED_PREF_PREFIX + hash(gameStateKey), false);
+        store.save();
+    }
+
     private static void clearExternalGameState(String gameStateKey) {
         AppDataStore store = AppDataStore.getAndroidStore();
         store.putString(GAME_UID_PREF_PREFIX + hash(gameStateKey), "");
         store.putString(GAME_PRE_INSTALL_UIDS_PREF_PREFIX + hash(gameStateKey), "");
         store.putString(GAME_PRE_INSTALL_PACKAGE_UIDS_PREF_PREFIX + hash(gameStateKey), "");
         store.putString(GAME_NGAGE2_STAGED_PATH_PREF_PREFIX + hash(gameStateKey), "");
+        store.putBoolean(GAME_NGAGE2_REPAIR_ATTEMPTED_PREF_PREFIX + hash(gameStateKey), false);
         store.save();
     }
 

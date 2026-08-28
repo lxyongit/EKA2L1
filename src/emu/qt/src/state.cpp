@@ -55,6 +55,7 @@ namespace eka2l1::desktop {
         , first_time(true)
         , init_fullscreen(false)
         , app_launch_from_command_line(false)
+        , command_line_action_completed(false)
         , winserv(nullptr)
         , sys_reset_cbh(0)
         , present_status(0) {

@@ -18,3 +18,4 @@ out
 cmake-build-*
 .idea
 /src/emu/android/app/src/main/assets
+/dist

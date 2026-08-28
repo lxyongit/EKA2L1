@@ -126,14 +126,14 @@ public class ProfileModel {
         touchInput = true;
 
         vkButtonShape = VirtualKeyboard.ROUND_RECT_SHAPE;
-        vkAlpha = 64;
+        vkAlpha = 0xA8;
 
-        // Sony Ericsson-era handset styling: graphite key caps, crisp white
-        // legends and the characteristic cyan-blue active key glow.
-        vkBgColor = 0x1D2B35;
-        vkFgColor = 0xF4FAFD;
-        vkBgColorSelected = 0x2B9DCE;
-        vkFgColorSelected = 0x07141B;
-        vkOutlineColor = 0x6F9BB0;
+        // Soft off-white key caps with matching neutral outlines and a muted
+        // blue selected state.
+        vkBgColor = 0xE9EEF1;
+        vkFgColor = 0x263238;
+        vkBgColorSelected = 0xC5DDE8;
+        vkFgColorSelected = 0x102027;
+        vkOutlineColor = 0xB7C2C9;
     }
 }
